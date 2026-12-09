@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { ActivityType } = require('discord.js');
 const {
   AudioPlayerStatus, VoiceConnectionStatus, createAudioPlayer, createAudioResource,
   entersState, getVoiceConnection, joinVoiceChannel,
@@ -7,6 +8,21 @@ const navidrome = require('./navidrome');
 
 const samplePath = path.join(__dirname, '..', 'audio.mp3');
 const activeGuilds = new Set();
+const playingActivities = new Map();
+const defaultActivity = {
+  name: 'SC SmartTech',
+  type: ActivityType.Streaming,
+  url: 'https://www.twitch.tv/sc_136',
+};
+
+function updateMusicActivity(user) {
+  const activity = [...playingActivities.values()].at(-1) ?? defaultActivity;
+  try {
+    user?.setActivity(activity);
+  } catch (error) {
+    console.warn('Could not update music activity:', error.message);
+  }
+}
 
 function connect(channel) {
   const connection = joinVoiceChannel({
@@ -44,6 +60,7 @@ async function startTrack(channel, track, signal) {
     playback.abort();
     if (!existing && connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
     activeGuilds.delete(guildId);
+    if (playingActivities.delete(guildId)) updateMusicActivity(channel.client?.user);
     finish();
   };
   player.on('error', error => {
@@ -69,6 +86,13 @@ async function startTrack(channel, track, signal) {
     player.play(createAudioResource(input));
     await entersState(player, AudioPlayerStatus.Playing,
       AbortSignal.any([playback.signal, AbortSignal.timeout(5000)]));
+    playback.signal.throwIfAborted();
+    const label = track
+      ? [track.title, track.artist].filter(Boolean).join(' — ')
+      : 'Bundled audio sample';
+    const name = label.replace(/\s+/g, ' ').trim().slice(0, 128).toWellFormed() || 'Navidrome';
+    playingActivities.set(guildId, { name, type: ActivityType.Listening });
+    updateMusicActivity(channel.client?.user);
     return { finished, stop, pause: () => player.pause(), resume: () => player.unpause() };
   } catch (error) {
     stop();
@@ -79,4 +103,4 @@ async function startTrack(channel, track, signal) {
   }
 }
 
-module.exports = { connect, startTrack, activeGuilds };
+module.exports = { connect, startTrack, activeGuilds, updateMusicActivity };

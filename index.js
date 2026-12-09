@@ -1408,11 +1408,7 @@ client.categories = fs.readdirSync('./commands/');
 // Set Activity & Log In Console
 
 client.on('ready', () => {
-  client.user.setActivity({
-    name: 'SC SmartTech',
-    type: ActivityType.Streaming,
-    url: "https://www.twitch.tv/sc_136"
-  });
+  require('./utils/musicPlayback').updateMusicActivity(client.user);
   console.log(`${client.user.username} ✅`);
 });
 
