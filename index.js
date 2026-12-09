@@ -240,43 +240,63 @@ app.get('/api/leaderboard', dashAuth, async (req, res) => {
   }
 });
 
+function hasTrackedActivity(guild, doc) {
+  return guild.presences.cache.get(doc.userId)?.activities.some(
+    activity => activity.type !== ActivityType.Custom && activity.name === doc.activityName
+  ) ?? false;
+}
+
+function closeActivitySession(doc, now) {
+  return {
+    updateOne: {
+      filter: { _id: doc._id, currentSessionStart: doc.currentSessionStart },
+      update: {
+        $set: { currentSessionStart: null, lastActive: now },
+        $inc: { totalDurationMs: Math.max(0, now - doc.currentSessionStart) }
+      }
+    }
+  };
+}
+
+function scheduleActivityCleanup(guild) {
+  async function cleanup() {
+    try {
+      if (!guild.available || mongoose.connection.readyState !== 1) return;
+      const active = await ActivityStats.find({ guildId: guild.id, currentSessionStart: { $ne: null } })
+        .select('userId activityName currentSessionStart').lean();
+      const now = new Date();
+      const stale = active.filter(doc => !hasTrackedActivity(guild, doc))
+        .map(doc => closeActivitySession(doc, now));
+      if (stale.length) await ActivityStats.bulkWrite(stale, { ordered: false });
+    } catch (error) {
+      console.error('Could not clean up stale activity sessions:', error.message);
+    } finally {
+      setTimeout(cleanup, 60_000).unref();
+    }
+  }
+  setTimeout(cleanup, 60_000).unref();
+}
+
 // GET /api/activity — Top games, top active members, and live activity
 app.get('/api/activity', dashAuth, async (req, res) => {
   try {
     const guild = client.guilds.cache.get(config.guild);
     if (!guild) return res.json({ topGames: [], topPlayers: [], liveActivities: [] });
 
-    // Self-healing check for live activities:
-    // Find all docs in DB marked as currently active
-    const activeDocs = await ActivityStats.find({ currentSessionStart: { $ne: null } });
-    for (const doc of activeDocs) {
-      const member = guild.members.cache.get(doc.userId);
-      const isStillPlaying = member && member.presence && member.presence.activities.some(act => act.name === doc.activityName && act.type !== 'CUSTOM' && act.type !== 'CUSTOM_STATUS');
-      if (!isStillPlaying) {
-        // Close dangling session
-        const duration = Date.now() - doc.currentSessionStart.getTime();
-        await ActivityStats.updateOne(
-          { _id: doc._id },
-          {
-            $set: { currentSessionStart: null, lastActive: new Date() },
-            $inc: { totalDurationMs: duration }
-          }
-        );
-      }
-    }
-
-    const allStats = await ActivityStats.find({});
+    const allStats = await ActivityStats.find({ guildId: guild.id })
+      .select('userId activityName activityType totalDurationMs currentSessionStart').lean();
+    const now = Date.now();
     const gamesMap = {};
     const playersMap = {};
     const liveActivities = [];
 
     for (const doc of allStats) {
-      let duration = doc.totalDurationMs;
+      let duration = doc.totalDurationMs ?? 0;
       let isLive = false;
       let liveDurationMs = 0;
 
-      if (doc.currentSessionStart) {
-        const elapsed = Date.now() - doc.currentSessionStart.getTime();
+      if (doc.currentSessionStart && hasTrackedActivity(guild, doc)) {
+        const elapsed = now - doc.currentSessionStart.getTime();
         duration += elapsed;
         isLive = true;
         liveDurationMs = elapsed;
@@ -368,11 +388,39 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       liveVoiceMap[userId].elapsedMs += elapsed;
     });
 
-    // 1. Fetch Daily Guild Stats (joins, leaves, members)
-    const rawGuildStats = await DailyGuildStats.find({
-      guildId: config.guild,
-      date: { $gte: startDate, $lte: today }
-    }).sort({ date: 1 });
+    const range = { guildId: config.guild, date: { $gte: startDate, $lte: today } };
+    const [rawGuildStats, messageDaily, voiceDaily, rawTopChatters, rawTopTextChannels,
+      rawTopVoice, rawTopVoiceChannels] = await Promise.all([
+      DailyGuildStats.find(range).sort({ date: 1 }),
+      MemberMessageStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$date", count: { $sum: "$messageCount" } } }
+      ]),
+      MemberVoiceStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$date", duration: { $sum: "$voiceDurationMs" } } }
+      ]),
+      MemberMessageStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$userId", count: { $sum: "$messageCount" } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 }
+      ]),
+      MemberMessageStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$channelId", count: { $sum: "$messageCount" } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 }
+      ]),
+      MemberVoiceStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$userId", duration: { $sum: "$voiceDurationMs" } } }
+      ]),
+      MemberVoiceStats.aggregate([
+        { $match: range },
+        { $group: { _id: "$channelId", duration: { $sum: "$voiceDurationMs" } } }
+      ]),
+    ]);
 
     // Fill gaps in daily member stats
     const dailyStatsMap = {};
@@ -412,11 +460,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       }
     }
 
-    // 2. Fetch daily message volume
-    const messageDaily = await MemberMessageStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$date", count: { $sum: "$messageCount" } } }
-    ]);
 
     const messageDailyMap = {};
     messageDaily.forEach(s => {
@@ -424,11 +467,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       messageDailyMap[dateStr] = s.count;
     });
 
-    // 3. Fetch daily voice hours
-    const voiceDaily = await MemberVoiceStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$date", duration: { $sum: "$voiceDurationMs" } } }
-    ]);
 
     const voiceDailyMap = {};
     voiceDaily.forEach(s => {
@@ -451,13 +489,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       stat.voiceHours = parseFloat((voiceMs / 3600000).toFixed(2));
     });
 
-    // 4. Top Chatters
-    const rawTopChatters = await MemberMessageStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$userId", count: { $sum: "$messageCount" } } },
-      { $sort: { count: -1 } },
-      { $limit: 5 }
-    ]);
 
     const topChatters = rawTopChatters.map((c, i) => {
       const member = guild.members.cache.get(c._id);
@@ -471,13 +502,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       };
     });
 
-    // 5. Top Text Channels
-    const rawTopTextChannels = await MemberMessageStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$channelId", count: { $sum: "$messageCount" } } },
-      { $sort: { count: -1 } },
-      { $limit: 5 }
-    ]);
 
     const topTextChannels = rawTopTextChannels.map((ch, i) => {
       const channel = guild.channels.cache.get(ch._id);
@@ -489,11 +513,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
       };
     });
 
-    // 6. Top Voice Members (including current live session)
-    const rawTopVoice = await MemberVoiceStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$userId", duration: { $sum: "$voiceDurationMs" } } }
-    ]);
 
     const voiceDurationMap = {};
     rawTopVoice.forEach(p => {
@@ -521,11 +540,6 @@ app.get('/api/analytics', dashAuth, async (req, res) => {
         };
       });
 
-    // 7. Top Voice Channels (including current live session)
-    const rawTopVoiceChannels = await MemberVoiceStats.aggregate([
-      { $match: { guildId: config.guild, date: { $gte: startDate, $lte: today } } },
-      { $group: { _id: "$channelId", duration: { $sum: "$voiceDurationMs" } } }
-    ]);
 
     const voiceChannelDurationMap = {};
     rawTopVoiceChannels.forEach(ch => {
@@ -1469,7 +1483,7 @@ client.on("ready", async () => {
 });
 
 // Activity Tracking Startup Initialization
-client.on('ready', async () => {
+client.once('ready', async () => {
   console.log("Initializing Activity Tracking on ready...");
   const guild = client.guilds.cache.get(config.guild);
   if (guild) {
@@ -1529,6 +1543,8 @@ client.on('ready', async () => {
       console.log(`Initialized tracking for ${voiceInitCount} active voice channel sessions.`);
     } catch (err) {
       console.error(`Failed to initialize Activity Tracking:`, err);
+    } finally {
+      scheduleActivityCleanup(guild);
     }
   } else {
     console.warn(`Guild ${config.guild} not found on ready. Activity tracking might not initialize correctly.`);
@@ -1582,14 +1598,8 @@ client.on('presenceUpdate', async (oldPresence, newPresence) => {
         try {
           const doc = await ActivityStats.findOne({ userId, guildId, activityName: act.name });
           if (doc && doc.currentSessionStart) {
-            const duration = Date.now() - doc.currentSessionStart.getTime();
-            await ActivityStats.updateOne(
-              { userId, guildId, activityName: act.name },
-              {
-                $set: { currentSessionStart: null, lastActive: new Date() },
-                $inc: { totalDurationMs: duration }
-              }
-            );
+            const { filter, update } = closeActivitySession(doc, new Date()).updateOne;
+            await ActivityStats.updateOne(filter, update);
           }
         } catch (err) {
           console.error(`Error stopping activity session for user ${userId}:`, err);
