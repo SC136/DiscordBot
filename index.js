@@ -1417,6 +1417,7 @@ client.on('ready', () => {
 // Join VC On Ready using @discordjs/voice
 client.on("ready", async () => {
   const channelId = '708701200928997467';
+  const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
   
   async function connectToVoice() {
     const joinvc = client.channels.cache.get(channelId);
@@ -1425,35 +1426,38 @@ client.on("ready", async () => {
       return;
     }
     
+    let connection;
     try {
       console.log(`Attempting to join voice channel: ${joinvc.name || channelId}...`);
-      const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
-      
-      const connection = joinVoiceChannel({
+      connection = joinVoiceChannel({
         channelId: joinvc.id,
         guildId: joinvc.guild.id,
         adapterCreator: joinvc.guild.voiceAdapterCreator,
       });
 
+      connection.on('error', (error) => console.error('Voice connection error:', error.message));
+      await entersState(connection, VoiceConnectionStatus.Ready, 12_000);
+
+      let reconnecting = false;
       connection.on(VoiceConnectionStatus.Disconnected, async () => {
+        if (reconnecting) return;
+        reconnecting = true;
         try {
           console.log(`Voice connection temporarily disconnected. Attempting automatic reconnection...`);
-          await Promise.race([
-            entersState(connection, VoiceConnectionStatus.Signalling, 5000),
-            entersState(connection, VoiceConnectionStatus.Connecting, 5000),
-          ]);
+          await entersState(connection, VoiceConnectionStatus.Ready, 12_000);
         } catch (error) {
           console.warn(`Voice connection disconnected permanently. Retrying connection in 5 seconds...`);
-          try {
-            connection.destroy();
-          } catch (e) {}
+          if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
           setTimeout(connectToVoice, 5000);
+        } finally {
+          reconnecting = false;
         }
       });
 
       console.log(`Successfully joined voice channel: ${joinvc.name || channelId}`);
     } catch (err) {
-      console.error(`Failed to join voice channel ${channelId}:`, err.message);
+      console.error(`Failed to get voice channel ${channelId} ready (${connection?.state.status ?? 'join failed'}):`, err.message);
+      if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
       // Retry in 10s if initial join fails completely
       setTimeout(connectToVoice, 10000);
     }
