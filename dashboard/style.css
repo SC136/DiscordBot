@@ -382,6 +382,30 @@ em { font-style: italic; font-weight: 600; color: var(--accent); }
 .view-section { display: none; animation: fadeUp 0.3s ease; }
 .view-section.active { display: block; }
 
+.music-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.music-panel { padding: clamp(1rem, 3vw, 2rem); min-width: 0; }
+.music-track { font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+.music-muted { color: var(--ink-dim); margin-top: 0.35rem; }
+.music-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin: 1rem 0; }
+.music-search-field { flex: 1 1 12rem; }
+.music-search-field input { margin-top: 0.35rem; }
+.music-list { list-style: none; }
+.music-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border-glass);
+  overflow-wrap: anywhere;
+}
+.music-panel button:disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* ── Section Headers ── */
 .section-header { margin-bottom: 2rem; }
 .section-header h2 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.02em; }

@@ -50,6 +50,14 @@ async function findTrack(query, signal) {
   return track;
 }
 
+async function getTrack(id) {
+  const response = await request('getSong', { id }, AbortSignal.timeout(5000));
+  const result = (await response.json())['subsonic-response'];
+  if (result?.status === 'ok') return result.song;
+  if (result?.error?.code === 70) return undefined;
+  throw new Error('Navidrome rejected the song lookup.');
+}
+
 async function randomTracks(signal) {
   const response = await request('getRandomSongs', { size: '10' },
     AbortSignal.any([signal, AbortSignal.timeout(5000)]));
@@ -74,4 +82,4 @@ async function openTrack(id, signal) {
   }
 }
 
-module.exports = { isConfigured, searchTracks, findTrack, randomTracks, openTrack };
+module.exports = { isConfigured, searchTracks, findTrack, getTrack, randomTracks, openTrack };

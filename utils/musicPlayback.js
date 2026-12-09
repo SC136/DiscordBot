@@ -69,7 +69,7 @@ async function startTrack(channel, track, signal) {
     player.play(createAudioResource(input));
     await entersState(player, AudioPlayerStatus.Playing,
       AbortSignal.any([playback.signal, AbortSignal.timeout(5000)]));
-    return { finished };
+    return { finished, stop, pause: () => player.pause(), resume: () => player.unpause() };
   } catch (error) {
     stop();
     if (!signal?.aborted) console.error(`Could not start audio playback at ${stage}:`, error.message);

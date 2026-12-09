@@ -275,8 +275,11 @@ function navigate(viewId, element) {
   const section = document.getElementById(viewId);
   if (section) section.classList.add('active');
   
-  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-  if (element) element.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el === element);
+    el.setAttribute('aria-selected', String(el === element));
+  });
+  selectMusicView(viewId === 'music');
 
   if (viewId === 'overview') loadOverview();
   else if (viewId === 'growth') loadGrowth();

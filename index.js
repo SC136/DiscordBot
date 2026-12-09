@@ -163,12 +163,14 @@ app.use(express.static(path.join(__dirname, 'dashboard')));
 
 // Auth middleware — checks DASHBOARD_KEY from query param or header
 function dashAuth(req, res, next) {
-  const key = req.query.key || req.headers['x-dashboard-key'];
+  const key = req.headers['x-dashboard-key'] || req.query.key;
   if (!process.env.DASHBOARD_KEY || key !== process.env.DASHBOARD_KEY) {
     return res.status(403).json({ error: 'Unauthorized' });
   }
   next();
 }
+
+app.use('/api/music', require('./utils/musicDashboard')(client, dashAuth));
 
 // GET /api/stats — Server statistics
 app.get('/api/stats', dashAuth, (req, res) => {

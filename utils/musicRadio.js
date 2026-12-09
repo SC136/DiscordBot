@@ -11,7 +11,8 @@ function hasListeners(channel) {
   return channel.members.some(member => !member.user.bot);
 }
 
-async function playRadio(channel, { controller, requests }) {
+async function playRadio(channel, radioSession) {
+  const { controller, requests } = radioSession;
   const { signal } = controller;
   let shuffle = [];
   let lastTrackId;
@@ -29,10 +30,12 @@ async function playRadio(channel, { controller, requests }) {
       if (connection.state.status !== VoiceConnectionStatus.Ready ||
           getVoiceConnection(channel.guild.id) !== connection) continue;
       const track = requests.length ? requests.shift().track : shuffle.shift();
-      const { finished } = await startTrack(channel, track, signal);
+      const playback = await startTrack(channel, track, signal);
+      radioSession.current = { track, playback, paused: false };
       lastTrackId = track?.id;
       console.log(`Music radio started a track in channel ${channel.id}.`);
-      await finished;
+      await playback.finished;
+      radioSession.current = undefined;
     } catch (error) {
       if (signal.aborted) return;
       console.warn('Music radio will retry:', error.message);
@@ -107,4 +110,40 @@ function enqueue(track) {
   session.requests.push({ track });
 }
 
-module.exports = { channelId, register, enqueue };
+function trackDetails(track) {
+  return track ? { id: track.id, title: track.title, artist: track.artist }
+    : { title: 'Bundled audio sample' };
+}
+
+function status(client) {
+  const channel = client.channels.cache.get(channelId);
+  const connected = channel && getVoiceConnection(channel.guild.id)?.state.status === VoiceConnectionStatus.Ready;
+  const active = session && !session.controller.signal.aborted ? session : undefined;
+  return {
+    available: Boolean(channel?.viewable && channel.type === ChannelType.GuildVoice && navidrome.isConfigured()),
+    channel: channel?.name,
+    connected: Boolean(connected),
+    listeners: channel?.members?.filter(member => !member.user.bot).size ?? 0,
+    acceptingRequests: Boolean(active && active.requests.length < 20),
+    current: active?.current ? trackDetails(active.current.track) : null,
+    paused: Boolean(active?.current?.paused),
+    queue: active?.requests.map(({ track }) => trackDetails(track)) ?? [],
+  };
+}
+
+function control(action) {
+  const current = !session?.controller.signal.aborted && session?.current;
+  if (!current) return false;
+  if (action === 'skip') {
+    current.playback.stop();
+    session.current = undefined;
+    return true;
+  }
+  const pause = action === 'pause';
+  if (current.paused === pause) return true;
+  if (!(pause ? current.playback.pause() : current.playback.resume())) return false;
+  current.paused = pause;
+  return true;
+}
+
+module.exports = { channelId, register, enqueue, status, control, trackDetails };

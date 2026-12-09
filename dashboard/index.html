@@ -64,6 +64,7 @@
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('leaderboard', this)"><i data-lucide="trophy"></i> XP Leaderboard</button>
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('invite-leaderboard', this)"><i data-lucide="link"></i> Invite Leaderboard</button>
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('activity', this)"><i data-lucide="gamepad-2"></i> Activity</button>
+        <button type="button" class="nav-item" role="tab" aria-selected="false" aria-controls="music" id="music-tab" onclick="navigate('music', this)"><i data-lucide="music-2"></i> Music</button>
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('members', this)"><i data-lucide="users"></i> Members</button>
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('audit', this)"><i data-lucide="clipboard-list"></i> Audit Logs</button>
         <button type="button" class="nav-item" role="tab" aria-selected="false" onclick="navigate('commands', this)"><i data-lucide="terminal"></i> Commands</button>
@@ -764,6 +765,36 @@
         </div>
       </section>
 
+      <section id="music" class="view-section" role="tabpanel" aria-labelledby="music-tab">
+        <div class="section-header"><h2>Music</h2></div>
+        <div class="music-layout">
+          <div class="glass-panel music-panel">
+            <h3 class="activity-item-title">Now playing</h3>
+            <p id="musicTrack" class="music-track">Loading radio…</p>
+            <p id="musicArtist" class="music-muted" hidden></p>
+            <p id="musicStatus" class="music-muted"></p>
+            <div class="music-actions">
+              <button type="button" id="musicPause" class="btn-save" disabled>Pause</button>
+              <button type="button" id="musicSkip" class="btn-save btn-secondary" disabled>Skip</button>
+            </div>
+            <h3 class="activity-item-title">Request queue</h3>
+            <p id="musicQueueEmpty" class="music-muted">No requests queued.</p>
+            <ol id="musicQueue" class="music-list"></ol>
+          </div>
+          <div class="glass-panel music-panel">
+            <h3 class="activity-item-title">Navidrome library</h3>
+            <form id="musicSearch" class="music-actions form-group">
+              <label class="music-search-field">Song or artist
+                <input id="musicQuery" type="search" maxlength="200" required>
+              </label>
+              <button class="btn-save" type="submit">Search</button>
+            </form>
+            <p id="musicFeedback" class="music-muted" role="status"></p>
+            <ul id="musicResults" class="music-list"></ul>
+          </div>
+        </div>
+      </section>
+
       <!-- ═══ SETTINGS ═══ -->
       <section id="config" class="view-section">
         <div class="section-header"><h2><em>Settings</em></h2></div>
@@ -786,5 +817,6 @@
   <div class="toast" id="toast"></div>
 
   <script src="app.js"></script>
+  <script src="music.js"></script>
 </body>
 </html>
