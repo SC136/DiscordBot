@@ -30,7 +30,7 @@ Run `.play <song or artist>` while in voice to play the first match. Register th
 
 Browse the library with `.songs` or filter by title or artist with `.songs <query>`. Add `--page 2` to see the next 10 songs. The slash command is `/songs` with optional `query` and `page` fields.
 
-Set `RADIO_VOICE_CHANNEL_ID` in `.env` to enable shuffle in one voice channel. The bot connects when a person joins and disconnects when the last person leaves. In that channel, `.play <song or artist>` queues a request ahead of shuffled tracks. The queue clears when the channel empties. Radio mode takes over the automatic voice join on startup.
+Set `RADIO_VOICE_CHANNEL_ID` in `.env` to enable shuffle in one voice channel. The bot stays connected, starts playback when a person joins, and stops streaming when the last person leaves. In that channel, `.play <song or artist>` queues a request ahead of shuffled tracks. The queue clears when the channel empties. Radio mode takes over the automatic voice join on startup.
 
 ## Production
 Runs 24/7 on an Android phone under Termux with `pm2`. Pushing to `main` auto-deploys via a watcher script. Commands and details are in [SERVER_OPS.md](SERVER_OPS.md).

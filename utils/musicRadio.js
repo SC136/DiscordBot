@@ -16,40 +16,58 @@ async function playRadio(channel, { controller, requests }) {
   let shuffle = [];
   let lastTrackId;
   while (!signal.aborted) {
-    let connection;
-    const disconnected = new AbortController();
-    const onDisconnect = () => disconnected.abort();
     try {
-      if (getVoiceConnection(channel.guild.id)) throw new Error('Another voice session is active.');
-      connection = connect(channel);
-      connection.once(VoiceConnectionStatus.Disconnected, onDisconnect);
-      connection.once(VoiceConnectionStatus.Destroyed, onDisconnect);
-      const connectionSignal = AbortSignal.any([signal, disconnected.signal]);
+      const connection = getVoiceConnection(channel.guild.id);
+      if (!connection) throw new Error('Waiting for the radio voice connection.');
       await entersState(connection, VoiceConnectionStatus.Ready,
-        AbortSignal.any([connectionSignal, AbortSignal.timeout(10_000)]));
-      while (!connectionSignal.aborted) {
-        if (!requests.length && !shuffle.length) {
-          shuffle = await navidrome.randomTracks(connectionSignal);
-          if (shuffle.length > 1 && shuffle[0].id === lastTrackId) shuffle.push(shuffle.shift());
-        }
-        if (!requests.length && !shuffle.length) throw new Error('Navidrome returned no songs.');
-        const track = requests.length ? requests.shift().track : shuffle.shift();
-        const { finished } = await startTrack(channel, track, connectionSignal);
-        lastTrackId = track?.id;
-        console.log(`Music radio started a track in channel ${channel.id}.`);
-        await finished;
+        AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+      if (!requests.length && !shuffle.length) {
+        shuffle = await navidrome.randomTracks(signal);
+        if (shuffle.length > 1 && shuffle[0].id === lastTrackId) shuffle.push(shuffle.shift());
+      }
+      if (!requests.length && !shuffle.length) throw new Error('Navidrome returned no songs.');
+      if (connection.state.status !== VoiceConnectionStatus.Ready ||
+          getVoiceConnection(channel.guild.id) !== connection) continue;
+      const track = requests.length ? requests.shift().track : shuffle.shift();
+      const { finished } = await startTrack(channel, track, signal);
+      lastTrackId = track?.id;
+      console.log(`Music radio started a track in channel ${channel.id}.`);
+      await finished;
+    } catch (error) {
+      if (signal.aborted) return;
+      console.warn('Music radio will retry:', error.message);
+      await delay(5000, undefined, { signal }).catch(error => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  }
+}
+
+function keepConnected(channel) {
+  async function join() {
+    let connection;
+    let retryScheduled = false;
+    function retry() {
+      if (retryScheduled) return;
+      retryScheduled = true;
+      if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+      setTimeout(join, 5000);
+    }
+    try {
+      connection = connect(channel);
+      connection.once(VoiceConnectionStatus.Disconnected, retry);
+      connection.once(VoiceConnectionStatus.Destroyed, retry);
+      await entersState(connection, VoiceConnectionStatus.Ready,
+        AbortSignal.timeout(10_000));
+      if (!retryScheduled) {
+        console.log(`Music radio connected to channel ${channel.id}.`);
       }
     } catch (error) {
-      if (!signal.aborted) console.warn('Music radio will retry:', error.message);
-    } finally {
-      connection?.removeListener(VoiceConnectionStatus.Disconnected, onDisconnect);
-      connection?.removeListener(VoiceConnectionStatus.Destroyed, onDisconnect);
-      if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+      console.warn('Music radio could not connect:', error.message);
+      retry();
     }
-    await delay(5000, undefined, { signal }).catch(error => {
-      if (!signal.aborted) throw error;
-    });
   }
+  join();
 }
 
 function register(client) {
@@ -75,6 +93,7 @@ function register(client) {
       return;
     }
     console.log(`Music radio enabled in channel ${channelId}.`);
+    keepConnected(channel);
     update();
     client.on('voiceStateUpdate', (before, after) => {
       if (before.channelId !== after.channelId && (before.channelId === channelId || after.channelId === channelId)) update();
