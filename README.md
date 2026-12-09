@@ -28,7 +28,7 @@ Use the Navidrome address reachable from the bot. The example assumes both run o
 
 Run `.play <song or artist>` while in voice to play the first match. Register the updated slash commands to use `/play query:<song or artist>`. Omitting the query plays the bundled sample. If the bot is already connected to voice in your server, join its channel.
 
-Browse the library with `.songs` or filter by title or artist with `.songs <query>`. Add `--page 2` to see the next 10 songs. The slash command is `/songs` with optional `query` and `page` fields.
+Browse the library with `.songs` or filter by title or artist with `.songs <query>`. Use the Previous and Next buttons to browse 10 songs at a time. The slash command is `/songs` with an optional `query` field.
 
 Set `RADIO_VOICE_CHANNEL_ID` in `.env` to enable shuffle in one voice channel. The bot stays connected, starts playback when a person joins, and stops streaming when the last person leaves. In that channel, `.play <song or artist>` queues a request ahead of shuffled tracks. The queue clears when the channel empties. Radio mode takes over the automatic voice join on startup.
 
