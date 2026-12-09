@@ -1414,8 +1414,12 @@ client.on('ready', () => {
   console.log(`${client.user.username} ✅`);
 });
 
+const musicRadio = require('./utils/musicRadio');
+if (musicRadio.channelId) musicRadio.register(client);
+
 // Join VC On Ready using @discordjs/voice
 client.on("ready", async () => {
+  if (musicRadio.channelId) return;
   const channelId = '708701200928997467';
   const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
   

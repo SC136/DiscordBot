@@ -50,6 +50,14 @@ async function findTrack(query, signal) {
   return track;
 }
 
+async function randomTracks(signal) {
+  const response = await request('getRandomSongs', { size: '10' },
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+  const result = (await response.json())['subsonic-response'];
+  if (result?.status !== 'ok') throw new Error('Navidrome rejected the random song request.');
+  return result.randomSongs?.song ?? [];
+}
+
 async function openTrack(id, signal) {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), 5000);
@@ -66,4 +74,4 @@ async function openTrack(id, signal) {
   }
 }
 
-module.exports = { isConfigured, searchTracks, findTrack, openTrack };
+module.exports = { isConfigured, searchTracks, findTrack, randomTracks, openTrack };
